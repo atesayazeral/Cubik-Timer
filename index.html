@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<title>Cubik Timer</title>
+<meta name="claude:search" content="Rubik Timer, 3x3 zeka küpü için Türkçe speedcubing zamanlayıcısı. Karıştırma üretir, süreleri sezonlara ayırır, elle süre girişi, +2 ve DNF cezaları ile Ao5, Ao12, Ao100 ortalamaları sunar.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);--bg:#eef0f6;--card:#fff;--ink:#181b2c;--mut:#5d637c;--line:#d8dbe8;--acc:#3347d6;--ok:#12864a;--hold:#c92f3c;color-scheme:light}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#141728;--card:#1e2238;--ink:#edeffa;--mut:#a2a8c6;--line:#343a58;--acc:#8b9bff;--ok:#4fd28c;--hold:#ff6b77;color-scheme:dark}}
+:root[data-theme=dark]{--bg:#141728;--card:#1e2238;--ink:#edeffa;--mut:#a2a8c6;--line:#343a58;--acc:#8b9bff;--ok:#4fd28c;--hold:#ff6b77;color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+main{max-width:960px;margin:auto;padding:16px}
+h1{font-size:1.4rem;margin:0}h2{font-size:1.05rem;margin:0 0 8px}
+button,input,select{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:8px;padding:6px 12px;min-width:0}
+button{cursor:pointer}
+button.on{background:var(--hold);border-color:var(--hold);color:var(--card)}
+:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+.card{background:var(--card);border-radius:14px;padding:16px;margin-top:14px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;justify-content:center}
+header{display:flex;gap:10px;flex-wrap:wrap;justify-content:space-between;align-items:center}
+.scr{font:600 clamp(1.05rem,3.5vw,1.5rem)/1.7 ui-monospace,monospace;text-align:center;word-spacing:.3em;margin-bottom:8px}
+#pad{text-align:center;padding:40px 8px;user-select:none;-webkit-user-select:none;touch-action:none;cursor:pointer}
+#time{font:700 clamp(3.6rem,16vw,8rem)/1.1 system-ui,sans-serif;font-variant-numeric:tabular-nums}
+.hold{color:var(--hold)}.ready{color:var(--ok)}
+.mut{color:var(--mut);font-size:.9rem}
+.two{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(280px,1fr))}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.stats b{display:block;font-size:1.3rem;font-variant-numeric:tabular-nums}
+#list{max-height:300px;overflow:auto;margin-top:10px}
+#list>div{display:flex;gap:6px;align-items:center;border-top:1px solid var(--line);padding:5px 0;font-variant-numeric:tabular-nums}
+#list span{flex:1}#list button{padding:0 8px;font-size:.85rem}
+svg{max-width:100%;height:auto;display:block;margin:auto}
+</style>
+</head>
+<body>
+<main>
+<header><h1>Cubik Timer/Küp Zamanlayıcısı!</h1>
+<div class="row"><select id="ses" aria-label="Sezon seç"></select><input id="sname" placeholder="Sezon adı" size="12" maxlength="30"><button id="add">Yeni sezon</button><button id="ren">Adını değiştir</button><button id="del">Sezonu sil</button></div></header>
+<div class="card"><div class="scr" id="scr"></div><div class="row"><button id="new">Yeni karıştırma</button></div></div>
+<div class="card" id="pad" tabindex="0"><div id="time">0.00</div><div class="mut">Boşluk tuşunu veya ekranı basılı tut, yeşil olunca bırak. Durdurmak için bir tuşa bas.</div></div>
+<div class="card row"><input id="man" inputmode="decimal" placeholder="Süre gir: 12.34 veya 1:02.50" size="26"><button id="ok">Süreyi ekle</button><span class="mut" id="msg"></span></div>
+<div class="two">
+<div class="card"><h2>İstatistikler</h2><div class="stats" id="stats"></div><div id="list"></div></div>
+<div class="card"><h2>Karışık küp görünümü</h2><div id="net"></div><div class="mut">Beyaz üstte, yeşil önde tut.</div></div>
+</div>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const load=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch(e){return d}};
+let data=load('rt-data',null)||{cur:0,list:[{name:'Sezon 1',times:load('kt-times',[]).map(t=>({t,p:0}))}]};
+const save=()=>{try{localStorage.setItem('rt-data',JSON.stringify(data))}catch(e){}};
+const S=()=>data.list[data.cur];
+
+/* Küp simülasyonu */
+const FACES={U:[0,1,0],D:[0,-1,0],R:[1,0,0],L:[-1,0,0],F:[0,0,1],B:[0,0,-1]};
+const rot=[([x,y,z])=>[x,z,-y],([x,y,z])=>[-z,y,x],([x,y,z])=>[y,-x,z]];
+const M={R:[0,1,1],L:[0,-1,3],U:[1,1,1],D:[1,-1,3],F:[2,1,1],B:[2,-1,3]};
+const G={U:(c,r)=>[c-1,1,r-1],F:(c,r)=>[c-1,1-r,1],R:(c,r)=>[1,1-r,1-c],B:(c,r)=>[1-c,1-r,-1],L:(c,r)=>[-1,1-r,c-1],D:(c,r)=>[c-1,-1,1-r]};
+function cube(alg){const s=[];for(const f in FACES){const n=FACES[f],a=n.findIndex(v=>v);
+ for(const i of[-1,0,1])for(const j of[-1,0,1]){const p=[i,j];p.splice(a,0,n[a]);s.push({p,n:[...n],f})}}
+ for(const t of alg.split(' ')){const [a,l,q]=M[t[0]];let k=t[1]=='2'?2:t[1]=="'"?4-q:q;const hit=s.filter(o=>o.p[a]==l);
+  while(k--)for(const o of hit){o.p=rot[a](o.p);o.n=rot[a](o.n)}}return s}
+function net(s){const col={U:'#f4f4f4',D:'#ffd500',F:'#00a651',B:'#0057b8',R:'#d62839',L:'#ff7a00'};
+ const pos={U:[1,0],L:[0,1],F:[1,1],R:[2,1],B:[3,1],D:[1,2]};let h='';
+ for(const f in pos)for(let r=0;r<3;r++)for(let c=0;c<3;c++){const o=s.find(o=>o.p+''==G[f](c,r)+''&&o.n+''==FACES[f]+'');
+  h+=`<rect x="${pos[f][0]*66+c*21+1}" y="${pos[f][1]*66+r*21+1}" width="20" height="20" rx="2" fill="${col[o.f]}" stroke="#111" stroke-width="1.5"/>`}
+ return `<svg viewBox="0 0 265 199" width="360">${h}</svg>`}
+let scramble;
+function newScramble(){const out=[],ax={R:0,L:0,U:1,D:1,F:2,B:2};let p,q;
+ while(out.length<20){const f='RLUDFB'[Math.random()*6|0];if(f==p||(ax[f]==ax[p]&&f==q))continue;q=p;p=f;out.push(f+['',"'",'2'][Math.random()*3|0])}
+ scramble=out.join(' ');$('scr').textContent=scramble;$('net').innerHTML=net(cube(scramble))}
+
+/* Süreler ve istatistik */
+const val=x=>x.p<0?Infinity:x.t+x.p*1000;
+const fmt=ms=>{if(ms==null)return'–';if(ms==Infinity)return'DNF';const c=Math.floor(ms/10+1e-6),m=c/6000|0,s=((c%6000)/100).toFixed(2);return m?m+':'+s.padStart(5,'0'):s};
+function avg(a,n){if(a.length<n)return null;const cut=Math.ceil(n*.05),v=a.slice(-n).map(val).sort((x,y)=>x-y).slice(cut,-cut);return v.reduce((x,y)=>x+y)/v.length}
+function render(){
+ $('ses').innerHTML='';data.list.forEach((s,i)=>$('ses').add(new Option(`${s.name} (${s.times.length})`,i,false,i==data.cur)));
+ const a=S().times,ok=a.map(val).filter(isFinite);
+ $('stats').innerHTML=[['Çözüm',a.length],['En iyi',fmt(ok.length?Math.min(...ok):null)],['Ortalama',fmt(ok.length?ok.reduce((x,y)=>x+y)/ok.length:null)],['Ao5',fmt(avg(a,5))],['Ao12',fmt(avg(a,12))],['Ao100',fmt(avg(a,100))]]
+  .map(([l,v])=>`<div><span class="mut">${l}</span><b>${v}</b></div>`).join('');
+ $('list').innerHTML=a.length?'':'<span class="mut">Bu sezonda henüz süre yok. Zamanlayıcıyı başlat veya elle süre gir.</span>';
+ for(let i=a.length-1;i>=0;i--){const x=a[i],d=document.createElement('div'),sp=document.createElement('span');
+  sp.textContent=`${i+1}. ${fmt(val(x))}${x.p==2?' (+2)':''}`;sp.title=x.s||'';d.append(sp);
+  for(const [label,fn] of[['+2',()=>x.p=x.p==2?0:2],['DNF',()=>x.p=x.p<0?0:-1],['Sil',()=>a.splice(i,1)]]){
+   const b=document.createElement('button');b.textContent=label;if((label=='+2'&&x.p==2)||(label=='DNF'&&x.p<0))b.className='on';
+   b.onclick=()=>{fn();save();render()};d.append(b)}
+  $('list').append(d)}}
+function record(ms){S().times.push({t:ms,p:0,s:scramble});save();render();newScramble()}
+
+/* Elle giriş: 12.34, 12,34, 1:02.50 veya 1234 (= 12.34) */
+function parse(v){v=v.trim().replace(',','.');
+ if(/^\d{3,6}$/.test(v)){const n=+v;return ((Math.floor(n/10000)*60)+(n%10000)/100)*1000}
+ const m=v.match(/^(?:(\d+):)?(\d+(?:\.\d{1,3})?)$/);return m?((+m[1]||0)*60+ +m[2])*1000:0}
+function manual(){const ms=Math.round(parse($('man').value));
+ if(!ms){$('msg').textContent='Geçersiz süre. Örnek: 12.34';return}
+ record(ms);$('time').textContent=fmt(ms);$('man').value='';$('msg').textContent='Eklendi: '+fmt(ms)}
+$('ok').onclick=manual;$('man').onkeydown=e=>{if(e.key=='Enter')manual()};
+
+/* Sezonlar */
+let armed;
+const disarm=()=>{armed=false;$('del').textContent='Sezonu sil';$('del').className=''};
+const title=()=>$('sname').value.trim();
+function commit(){$('sname').value='';disarm();save();render()}
+$('add').onclick=()=>{data.list.push({name:title()||'Sezon '+(data.list.length+1),times:[]});data.cur=data.list.length-1;commit()};
+$('ren').onclick=()=>{if(!title()){$('sname').focus();return}S().name=title();commit()};
+$('del').onclick=()=>{if(!armed){armed=true;$('del').textContent='Emin misin? Tekrar bas';$('del').className='on';return}
+ data.list.splice(data.cur,1);if(!data.list.length)data.list.push({name:'Sezon 1',times:[]});data.cur=0;commit()};
+$('ses').onchange=()=>{data.cur=+$('ses').value;disarm();save();render();$('ses').blur()};
+
+/* Zamanlayıcı */
+let state='idle',t0,wait,raf;
+const paint=c=>$('time').className=c;
+function down(){if(state=='run'){cancelAnimationFrame(raf);const t=Math.round(performance.now()-t0);$('time').textContent=fmt(t);state='stop';record(t);return}
+ if(state=='idle'){state='hold';paint('hold');wait=setTimeout(()=>{state='ready';paint('ready');$('time').textContent='0.00'},300)}}
+function up(){if(state=='ready'){state='run';paint('');t0=performance.now();(function tick(){$('time').textContent=fmt(performance.now()-t0);raf=requestAnimationFrame(tick)})()}
+ else if(state!='run'){clearTimeout(wait);state='idle';paint('')}}
+const typing=e=>state!='run'&&/INPUT|SELECT/.test(e.target.tagName);
+addEventListener('keydown',e=>{if(typing(e))return;if(state=='run'||e.code=='Space'){e.preventDefault();if(!e.repeat)down()}});
+addEventListener('keyup',e=>{if(typing(e))return;if(e.code=='Space'||state=='stop'){e.preventDefault();up()}});
+$('pad').onpointerdown=e=>{document.activeElement.blur();$('pad').setPointerCapture(e.pointerId);down()};
+$('pad').onpointerup=$('pad').onpointercancel=up;
+$('new').onclick=()=>{newScramble();$('new').blur()};
+newScramble();render();
+</script>
+</body>
+</html>
